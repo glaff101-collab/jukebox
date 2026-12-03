@@ -148,15 +148,28 @@ header .dev b{color:var(--ok)}
 </style>
 <div id="settings" class="hidden">
   <div class="card">
-    <h2>Settings</h2>
-    <button class="btn ghost" type="button" id="sDevice">Change speaker</button>
-    <button class="btn ghost" type="button" id="sClear">Clear the "chosen by" names</button>
-    <button class="btn ghost" type="button" id="sSignout">Disconnect Spotify</button>
-    <button class="btn" type="button" id="sClose">Close</button>
+    <div id="pinView">
+      <h2 id="pinTitle">Owner PIN</h2>
+      <p class="muted small" id="pinHelp"></p>
+      <input id="pinIn" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-label="PIN">
+      <button class="btn" type="button" id="pinOk">OK</button>
+      <button class="btn ghost" type="button" id="pinCancel">Cancel</button>
+      <p class="muted small">Forgot your PIN? In your browser's settings, clear this website's data, then set the jukebox up again.</p>
+    </div>
+    <div id="ownerView" class="hidden">
+      <h2>Owner settings</h2>
+      <button class="btn red" type="button" id="sExtras">Clear books &amp; playlists from Up next</button>
+      <p class="muted small" style="margin:6px 0 0">Keeps the songs people picked. Spotify doesn't let apps remove those.</p>
+      <button class="btn ghost" type="button" id="sDevice">Change speaker</button>
+      <button class="btn ghost" type="button" id="sClear">Clear the "chosen by" names</button>
+      <button class="btn ghost" type="button" id="sNewPin">Change PIN</button>
+      <button class="btn ghost" type="button" id="sSignout">Disconnect Spotify</button>
+      <button class="btn" type="button" id="sClose">Close</button>
+    </div>
   </div>
 </div>
 <div id="toast" role="status"></div>
-<p class="muted small" style="text-align:center;margin-top:24px">Jukebox version 4</p>
+<p class="muted small" style="text-align:center;margin-top:24px">Jukebox version 5</p>
 </div>
 
 <script>
@@ -211,8 +224,8 @@ function signOut(){['jb_access','jb_refresh','jb_exp'].forEach(LS.del);location.
 function renderNow(){
   const it=player&&player.item;
   $('#nowTitle').textContent=it?it.name:'Nothing playing yet';
-  $('#nowArtist').textContent=it?it.artists.map(a=>a.name).join(', '):'';
-  const img=it&&it.album&&it.album.images&&(it.album.images[1]||it.album.images[0]);
+  $('#nowArtist').textContent=it?((it.artists||[]).map(a=>a.name).join(', ')||(it.show&&it.show.name)||''):'';
+  const ims=it?((it.album&&it.album.images)||it.images||[]):[];const img=ims[1]||ims[0];
   if(img)$('#nowArt').src=img.url;else $('#nowArt').removeAttribute('src');
   $('#playBtn').textContent=player&&player.is_playing?'Pause':'Play';
   $('#devLabel').innerHTML=player&&player.device?'Playing on <b>'+esc(player.device.name)+'</b>':'No speaker chosen';
@@ -225,7 +238,7 @@ function tick(){
 }
 async function poll(){
   try{
-    player=await api('/me/player');lastPollAt=Date.now();
+    player=await api('/me/player?additional_types=episode');lastPollAt=Date.now();
     const id=player&&player.item?player.item.uri:null;
     if(id!==lastTrack){markPlayed(id);lastTrack=id;queueAt=0}
     renderNow();
@@ -244,18 +257,24 @@ async function loadQueue(){
   queueAt=Date.now();
   try{
     const q=await api('/me/player/queue');
-    const items=(q&&q.queue||[]).filter(Boolean).slice(0,15);
+    const all=(q&&q.queue||[]).filter(Boolean);
     const waiting=picks.filter(p=>!p.done).map(p=>({uri:p.uri,by:p.by}));
-    $('#qList').innerHTML=items.map((t,n)=>{
+    const items=[];let extra=0;
+    for(const t of all){
+      if(!waiting.length){extra++;continue}
       const k=waiting.findIndex(w=>w.uri===t.uri);let by='';if(k>=0){by=waiting[k].by;waiting.splice(k,1)}
-      const img=t.album&&t.album.images&&(t.album.images[2]||t.album.images[0]);
+      items.push({t,by});
+    }
+    $('#qList').innerHTML=items.map(({t,by},n)=>{
+      const im=(t.album&&t.album.images)||t.images||[];const img=im[2]||im[0];
       return '<li><span class="num">'+(n+1)+'</span>'+(img?'<img class="art" alt="" src="'+esc(img.url)+'">':'<span class="art"></span>')+
         '<div class="grow"><div class="t">'+esc(t.name)+'</div><div class="a">'+esc((t.artists||[]).map(a=>a.name).join(', ')||(t.show&&t.show.name)||'')+'</div>'+
         (by?'<div class="by">Chosen by '+esc(by)+'</div>':'')+'</div></li>';
     }).join('');
     const nWait=picks.filter(p=>!p.done).length;
     $('#qCount').textContent=nWait?nWait+' jukebox pick'+(nWait>1?'s':'')+' waiting':'';
-    show('#qEmpty',!items.length);
+    $('#qEmpty').textContent=(items.length?'After these, ':'No songs waiting. Until someone picks one, ')+'Spotify carries on with its own choices'+(extra?' (playlist, album, book or radio).':'.');
+    show('#qEmpty',true);
   }catch(e){handleErr(e)}
 }
 
@@ -308,6 +327,45 @@ async function useDevice(id){
   try{await api('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[id],play:true})});toast('Speaker set');picking=false;show('#devices',false);setTimeout(poll,1200)}catch(e){handleErr(e)}
 }
 
+/* ---------- owner PIN & clearing ---------- */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function sha(v){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('jukebox:'+v));return Array.from(new Uint8Array(d),b=>b.toString(16).padStart(2,'0')).join('')}
+let settingPin=false;
+function openSettings(newPin){
+  settingPin=newPin||!LS.get('jb_pin');
+  $('#pinTitle').textContent=settingPin?'Choose an owner PIN':'Owner PIN';
+  $('#pinHelp').textContent=settingPin?'Pick 4 to 8 numbers. You will need them to open these settings, so guests can’t.':'Enter your PIN to open the owner settings.';
+  $('#pinIn').value='';show('#pinView',true);show('#ownerView',false);show('#settings',true);
+  setTimeout(()=>$('#pinIn').focus(),50);
+}
+async function pinOk(){
+  const v=$('#pinIn').value.trim();
+  if(!/^\d{4,8}$/.test(v)){toast('Use 4 to 8 numbers');return}
+  const h=await sha(v);
+  if(settingPin){LS.set('jb_pin',h);toast('PIN saved. Don’t forget it!')}
+  else if(h!==LS.get('jb_pin')){toast('Wrong PIN');$('#pinIn').value='';return}
+  show('#pinView',false);show('#ownerView',true);
+}
+async function anchor(p){
+  // replay the current song on its own, so nothing from its playlist/album/book follows it
+  await api('/me/player/play',{method:'PUT',body:JSON.stringify({uris:[p.item.uri],position_ms:p.progress_ms||0})});
+  if(!p.is_playing){await sleep(400);await api('/me/player/pause',{method:'PUT'}).catch(()=>{})}
+}
+async function clearExtras(){
+  show('#settings',false);toast('Clearing…');
+  try{
+    let p=await api('/me/player?additional_types=episode');
+    if(!p||!p.item){toast('Nothing is playing, so there is nothing to clear');return}
+    if(p.item.type!=='track'){
+      if(picks.some(x=>!x.done)){await api('/me/player/next',{method:'POST'});await sleep(1500);p=await api('/me/player?additional_types=episode')}
+      else{await api('/me/player/pause',{method:'PUT'}).catch(()=>{});toast('Book stopped. Pick a song to start the jukebox.');queueAt=0;setTimeout(poll,800);return}
+    }
+    if(p&&p.item&&p.item.type==='track')await anchor(p);
+    toast('Up next cleared. People’s picks are kept.');
+  }catch(e){handleErr(e)}
+  queueAt=0;setTimeout(poll,1000);
+}
+
 /* ---------- errors ---------- */
 function handleErr(e){
   if(e.auth){signOutSoft(e.message);return}
@@ -346,7 +404,12 @@ $('#devList').addEventListener('click',e=>{const b=e.target.closest('[data-dev]'
 $('#devRefresh').addEventListener('click',loadDevices);
 $('#playBtn').addEventListener('click',async()=>{try{await api('/me/player/'+(player&&player.is_playing?'pause':'play'),{method:'PUT'});setTimeout(poll,500)}catch(e){handleErr(e)}});
 $('#whoIn').value=LS.get('jb_who')||'';$('#whoIn').addEventListener('change',e=>LS.set('jb_who',e.target.value.trim()));
-$('#gearBtn').addEventListener('click',()=>show('#settings',true));
+$('#gearBtn').addEventListener('click',()=>openSettings(false));
+$('#pinOk').addEventListener('click',pinOk);
+$('#pinIn').addEventListener('keydown',e=>{if(e.key==='Enter')pinOk()});
+$('#pinCancel').addEventListener('click',()=>show('#settings',false));
+$('#sNewPin').addEventListener('click',()=>openSettings(true));
+$('#sExtras').addEventListener('click',clearExtras);
 $('#sClose').addEventListener('click',()=>show('#settings',false));
 $('#sDevice').addEventListener('click',()=>{show('#settings',false);picking=true;loadDevices();$('#devices').scrollIntoView({behavior:'smooth',block:'start'})});
 $('#devCancel').addEventListener('click',()=>{picking=false;show('#devices',false)});
