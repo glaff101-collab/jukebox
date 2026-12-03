@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1c0709">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Jukebox</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#1c0709;--panel:#2e0d11;--line:#ffffff1c;--ink:#fbefdc;--dim:#d6b9a3;--red:#d6283a;--amber:#ffb627;--ok:#5fd38d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Nunito,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+body{min-height:100vh;background:radial-gradient(120% 55% at 50% -10%,#5a121b 0,var(--bg) 62%) fixed}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:14px;min-height:48px;padding:0 18px;font-weight:800;touch-action:manipulation}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.btn{background:var(--amber);color:#2a0b0e}.btn.red{background:var(--red);color:#fff}
+.btn.ghost{background:transparent;border:2px solid #ffffff33;color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+input{width:100%;min-height:56px;border-radius:14px;border:2px solid #ffffff26;background:#00000055;padding:0 16px;font-size:18px}
+a{color:var(--amber)}
+h1{font-family:Bungee,Impact,sans-serif;font-weight:400;margin:0;font-size:clamp(28px,5vw,44px);line-height:1.05;color:var(--amber);text-shadow:0 0 20px #ffb62760}
+h2{font-size:21px;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:16px max(3vw,14px) 48px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:18px}
+.muted{color:var(--dim)}.small{font-size:14px}
+.hidden{display:none!important}
+.row{display:flex;gap:12px;align-items:center}
+img.art{width:56px;height:56px;border-radius:8px;object-fit:cover;background:#0005;flex:none}
+.t{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.a{color:var(--dim);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grow{flex:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+header .dev{font-size:14px;color:var(--dim);flex:1}
+header .dev b{color:var(--ok)}
+</style>
+<div class="wrap">
+<header>
+  <h1>Jukebox</h1>
+  <div class="dev" id="devLabel"></div>
+  <button class="btn ghost hidden" id="fsBtn" type="button">Jukebox mode</button>
+  <button class="btn ghost hidden" id="gearBtn" type="button" aria-label="Settings">Settings</button>
+</header>
+
+<style>
+#setup{max-width:720px;margin:0 auto}
+#setup ol{padding-left:22px}#setup li{margin-bottom:12px}
+.copyBox{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.copyBox code{flex:1;min-width:200px;background:#0006;border-radius:10px;padding:12px;font-size:15px;overflow-wrap:anywhere;user-select:all}
+.err{background:#d6283a33;border:1px solid var(--red);border-radius:12px;padding:12px;margin:12px 0}
+</style>
+<section id="setup" class="card hidden">
+  <h2>One-time setup</h2>
+  <div id="setupErr" class="err hidden"></div>
+  <ol>
+    <li>Go to <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> and log in with your Spotify account.</li>
+    <li>Tap <b>Create app</b>. Name it "Jukebox", give it any description, and paste this exact address into <b>Redirect URIs</b>:
+      <div class="copyBox"><code id="redir"></code><button class="btn ghost" type="button" id="copyRedir">Copy</button></div>
+    </li>
+    <li>Under "Which API/SDKs are you planning to use?" tick <b>Web API</b>, agree to the terms, and save.</li>
+    <li>Open your new app's settings, copy the <b>Client ID</b>, and paste it here:</li>
+  </ol>
+  <input id="clientIn" placeholder="Paste Client ID here" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p><button class="btn" type="button" id="connectBtn">Connect to Spotify</button></p>
+</section>
+
+<style>
+#main{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){#main{grid-template-columns:minmax(0,5fr) minmax(0,6fr);grid-template-areas:"now search" "queue search"}#nowCard{grid-area:now}#queueCard{grid-area:queue}#searchCard{grid-area:search;align-self:start}}
+.now{display:flex;gap:18px;align-items:center}
+.now img{width:clamp(96px,22vw,150px);height:clamp(96px,22vw,150px);border-radius:14px;object-fit:cover;background:#0005;box-shadow:0 10px 30px #0008;flex:none}
+.now .t{font-size:clamp(20px,3vw,26px);white-space:normal;line-height:1.2}
+.bar{height:8px;background:#ffffff1f;border-radius:8px;overflow:hidden;margin:12px 0 6px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--red),var(--amber))}
+.times{display:flex;justify-content:space-between;font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+.label{font-size:13px;color:var(--amber);font-weight:800;margin-bottom:4px}
+</style>
+<div id="main" class="hidden">
+<section class="card" id="nowCard">
+  <div class="label">Now playing</div>
+  <div class="now">
+    <img id="nowArt" alt="">
+    <div class="grow">
+      <div class="t" id="nowTitle">Nothing playing yet</div>
+      <div class="a" id="nowArtist"></div>
+      <div class="bar"><i id="nowBar"></i></div>
+      <div class="times"><span id="nowPos">0:00</span><span id="nowDur">0:00</span></div>
+    </div>
+  </div>
+  <p style="margin:14px 0 0"><button class="btn" id="playBtn" type="button">Play</button></p>
+</section>
+
+<style>
+#devices .dv{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+</style>
+<section class="card hidden" id="devices" style="grid-column:1/-1">
+  <h2>Where should the music play?</h2>
+  <p class="muted">Pick a speaker, phone or TV below. Don't see yours? Open the Spotify app on it, play any song for a second, then tap Refresh.</p>
+  <div id="devList"></div>
+  <p><button class="btn ghost" type="button" id="devRefresh">Refresh</button></p>
+</section>
+
+<style>
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}
+.num{width:26px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums;flex:none}
+.by{font-size:13px;color:var(--ok);font-weight:700}
+</style>
+<section class="card" id="queueCard">
+  <div class="row" style="justify-content:space-between"><h2 style="margin:0">Up next</h2><span class="muted small" id="qCount"></span></div>
+  <ul class="list" id="qList"></ul>
+  <p class="muted small" id="qEmpty">The list is empty. Pick a song to get it started.</p>
+</section>
+
+<style>
+.res li .btn{min-width:120px}
+.res li.added .btn{background:var(--ok)}
+.e{font-size:11px;background:#ffffff33;border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:2px}
+.who{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.who input{min-height:48px;font-size:16px;max-width:260px}
+</style>
+<section class="card" id="searchCard">
+  <h2>Choose a song</h2>
+  <div class="who"><label for="whoIn" class="muted small" style="flex:none">Your name</label><input id="whoIn" placeholder="Optional" autocomplete="off" maxlength="24"></div>
+  <input id="searchIn" type="search" placeholder="Search songs or artists…" autocomplete="off" enterkeyhint="search">
+  <ul class="list res" id="resList" style="margin-top:8px"></ul>
+  <p class="muted small" id="resHint">Songs are added to the end of the list. Nobody can skip the queue.</p>
+  <p><button class="btn ghost hidden" type="button" id="moreBtn">Show more</button></p>
+</section>
+</div>
+
+<style>
+#settings{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+#settings .card{max-width:480px;width:100%}
+#settings button{width:100%;margin-top:10px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);opacity:0;background:var(--ink);color:#2a0b0e;padding:14px 20px;border-radius:14px;font-weight:800;transition:.25s;z-index:9;max-width:90vw;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<div id="settings" class="hidden">
+  <div class="card">
+    <h2>Settings</h2>
+    <button class="btn ghost" type="button" id="sDevice">Change speaker</button>
+    <button class="btn ghost" type="button" id="sClear">Clear the "chosen by" names</button>
+    <button class="btn ghost" type="button" id="sSignout">Disconnect Spotify</button>
+    <button class="btn" type="button" id="sClose">Close</button>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
+const SCOPES='user-read-playback-state user-modify-playback-state user-read-currently-playing';
+const fmt=ms=>{ms=Math.max(0,ms||0);const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+let picks=[];try{picks=JSON.parse(LS.get('jb_picks')||'[]')}catch(e){picks=[]}
+const savePicks=()=>LS.set('jb_picks',JSON.stringify(picks.slice(-200)));
+let player=null,lastTrack=null,lastPollAt=0,queueAt=0,searchQ='',searchOff=0;
+
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3200)}
+const show=(id,on)=>$(id).classList.toggle('hidden',!on);
+
+/* ---------- sign-in (PKCE, no server needed) ---------- */
+function rand(n){const a=new Uint8Array(n);crypto.getRandomValues(a);const c='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';return Array.from(a,x=>c[x%c.length]).join('')}
+async function challenge(v){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+async function login(){
+  const v=rand(64),st=rand(16);LS.set('jb_verifier',v);LS.set('jb_state',st);
+  const p=new URLSearchParams({response_type:'code',client_id:LS.get('jb_client'),scope:SCOPES,redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:await challenge(v),state:st});
+  location.href='https://accounts.spotify.com/authorize?'+p;
+}
+async function tokenReq(body){
+  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.error_description||j.error||'Sign-in failed');e.auth=true;throw e}
+  LS.set('jb_access',j.access_token);if(j.refresh_token)LS.set('jb_refresh',j.refresh_token);
+  LS.set('jb_exp',String(Date.now()+((j.expires_in||3600)-60)*1000));
+}
+let refreshing=null;
+async function token(){
+  if(LS.get('jb_access')&&Date.now()<+(LS.get('jb_exp')||0))return LS.get('jb_access');
+  const rt=LS.get('jb_refresh');if(!rt){const e=new Error('Not signed in');e.auth=true;throw e}
+  if(!refreshing)refreshing=tokenReq({grant_type:'refresh_token',refresh_token:rt,client_id:LS.get('jb_client')}).finally(()=>refreshing=null);
+  await refreshing;return LS.get('jb_access');
+}
+async function api(path,opt={},retry=true){
+  const t=await token();
+  const r=await fetch('https://api.spotify.com/v1'+path,{method:opt.method||'GET',body:opt.body,headers:Object.assign({Authorization:'Bearer '+t},opt.body?{'Content-Type':'application/json'}:{})});
+  if(r.status===401&&retry){LS.del('jb_exp');return api(path,opt,false)}
+  if(r.status===204||r.status===202)return null;
+  const txt=await r.text();let j=null;try{j=txt?JSON.parse(txt):null}catch(e){}
+  if(!r.ok){const e=new Error((j&&j.error&&j.error.message)||('Spotify error '+r.status));e.status=r.status;e.reason=j&&j.error&&j.error.reason;throw e}
+  return j;
+}
+function signOut(){['jb_access','jb_refresh','jb_exp'].forEach(LS.del);location.reload()}
+
+/* ---------- now playing ---------- */
+function renderNow(){
+  const it=player&&player.item;
+  $('#nowTitle').textContent=it?it.name:'Nothing playing yet';
+  $('#nowArtist').textContent=it?it.artists.map(a=>a.name).join(', '):'';
+  const img=it&&it.album&&it.album.images&&(it.album.images[1]||it.album.images[0]);
+  if(img)$('#nowArt').src=img.url;else $('#nowArt').removeAttribute('src');
+  $('#playBtn').textContent=player&&player.is_playing?'Pause':'Play';
+  $('#devLabel').innerHTML=player&&player.device?'Playing on <b>'+esc(player.device.name)+'</b>':'No speaker chosen';
+  tick();
+}
+function tick(){
+  if(!player||!player.item){$('#nowBar').style.width='0';$('#nowPos').textContent='0:00';$('#nowDur').textContent='0:00';return}
+  const dur=player.item.duration_ms,pos=Math.min(dur,(player.progress_ms||0)+(player.is_playing?Date.now()-lastPollAt:0));
+  $('#nowBar').style.width=(pos/dur*100)+'%';$('#nowPos').textContent=fmt(pos);$('#nowDur').textContent=fmt(dur);
+}
+async function poll(){
+  try{
+    player=await api('/me/player');lastPollAt=Date.now();
+    const id=player&&player.item?player.item.uri:null;
+    if(id!==lastTrack){markPlayed(id);lastTrack=id;queueAt=0}
+    renderNow();
+    if(!player||!player.device){if($('#devices').classList.contains('hidden'))loadDevices()}else show('#devices',false);
+    if(Date.now()-queueAt>20000)loadQueue();
+  }catch(e){handleErr(e)}
+}
+function markPlayed(uri){
+  // the first waiting pick that matches the new song has reached the front of the line
+  const i=picks.findIndex(p=>!p.done&&p.uri===uri);
+  if(i>=0){picks[i].done=true;savePicks()}
+}
+
+/* ---------- up next ---------- */
+async function loadQueue(){
+  queueAt=Date.now();
+  try{
+    const q=await api('/me/player/queue');
+    const items=(q&&q.queue||[]).filter(Boolean).slice(0,15);
+    const waiting=picks.filter(p=>!p.done).map(p=>({uri:p.uri,by:p.by}));
+    $('#qList').innerHTML=items.map((t,n)=>{
+      const k=waiting.findIndex(w=>w.uri===t.uri);let by='';if(k>=0){by=waiting[k].by;waiting.splice(k,1)}
+      const img=t.album&&t.album.images&&(t.album.images[2]||t.album.images[0]);
+      return '<li><span class="num">'+(n+1)+'</span>'+(img?'<img class="art" alt="" src="'+esc(img.url)+'">':'<span class="art"></span>')+
+        '<div class="grow"><div class="t">'+esc(t.name)+'</div><div class="a">'+esc((t.artists||[]).map(a=>a.name).join(', ')||(t.show&&t.show.name)||'')+'</div>'+
+        (by?'<div class="by">Chosen by '+esc(by)+'</div>':'')+'</div></li>';
+    }).join('');
+    const nWait=picks.filter(p=>!p.done).length;
+    $('#qCount').textContent=nWait?nWait+' jukebox pick'+(nWait>1?'s':'')+' waiting':'';
+    show('#qEmpty',!items.length);
+  }catch(e){handleErr(e)}
+}
+
+/* ---------- search & add ---------- */
+let lastResults=[];
+async function search(more){
+  const q=$('#searchIn').value.trim();
+  if(!q){$('#resList').innerHTML='';show('#moreBtn',false);show('#resHint',true);return}
+  if(!more){searchQ=q;searchOff=0;lastResults=[]}
+  try{
+    const r=await api('/search?'+new URLSearchParams({q:searchQ,type:'track',limit:10,offset:searchOff,market:'from_token'}));
+    if(searchQ!==$('#searchIn').value.trim())return;
+    const items=(r&&r.tracks&&r.tracks.items||[]).filter(Boolean);
+    lastResults=lastResults.concat(items);searchOff+=items.length;
+    renderResults();show('#moreBtn',items.length===10&&searchOff<100);show('#resHint',false);
+    if(!lastResults.length)$('#resList').innerHTML='<li class="muted">No songs found. Try different words.</li>';
+  }catch(e){handleErr(e)}
+}
+function renderResults(){
+  $('#resList').innerHTML=lastResults.map((t,i)=>{
+    const img=t.album&&t.album.images&&(t.album.images[2]||t.album.images[0]);
+    return '<li data-i="'+i+'">'+(img?'<img class="art" alt="" src="'+esc(img.url)+'">':'<span class="art"></span>')+
+      '<div class="grow"><div class="t">'+esc(t.name)+(t.explicit?'<span class="e">E</span>':'')+'</div><div class="a">'+esc(t.artists.map(a=>a.name).join(', '))+' · '+fmt(t.duration_ms)+'</div></div>'+
+      '<button class="btn" type="button" data-add="'+i+'">Add to queue</button></li>';
+  }).join('');
+}
+async function addTrack(i,btn){
+  const t=lastResults[i];if(!t)return;
+  if(picks.some(p=>!p.done&&p.uri===t.uri)){toast('That song is already waiting its turn');return}
+  btn.disabled=true;
+  try{
+    await api('/me/player/queue?'+new URLSearchParams({uri:t.uri}),{method:'POST'});
+    picks.push({uri:t.uri,by:$('#whoIn').value.trim(),at:Date.now()});savePicks();
+    btn.textContent='Added ✓';btn.closest('li').classList.add('added');
+    toast('“'+t.name+'” added to the end of the list');
+    setTimeout(loadQueue,800);
+    if(player&&player.device&&!player.is_playing&&!player.item){api('/me/player/play',{method:'PUT'}).then(poll).catch(()=>{})}
+  }catch(e){btn.disabled=false;handleErr(e)}
+}
+
+/* ---------- speakers ---------- */
+async function loadDevices(){
+  show('#devices',true);
+  try{
+    const d=await api('/me/player/devices');const list=(d&&d.devices)||[];
+    $('#devList').innerHTML=list.length?list.map(v=>'<div class="dv"><div class="grow"><div class="t">'+esc(v.name)+'</div><div class="a">'+esc(v.type)+(v.is_active?' · playing now':'')+'</div></div><button class="btn" type="button" data-dev="'+esc(v.id)+'">Play here</button></div>').join(''):'<p class="muted">No devices found yet.</p>';
+  }catch(e){handleErr(e)}
+}
+async function useDevice(id){
+  try{await api('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[id],play:true})});toast('Speaker set');show('#devices',false);setTimeout(poll,1200)}catch(e){handleErr(e)}
+}
+
+/* ---------- errors ---------- */
+function handleErr(e){
+  if(e.auth){signOutSoft(e.message);return}
+  if(e.reason==='NO_ACTIVE_DEVICE'||e.status===404){toast('Choose a speaker first');loadDevices();return}
+  if(e.reason==='PREMIUM_REQUIRED'){toast('This needs Spotify Premium');return}
+  if(e.status===429){toast('Spotify is busy, try again in a moment');return}
+  if(e.status===403){toast('Spotify refused that. Check your app settings.');return}
+  toast(e.message||'Something went wrong');
+}
+function signOutSoft(msg){['jb_access','jb_refresh','jb_exp'].forEach(LS.del);showSetup(msg)}
+
+/* ---------- screens ---------- */
+function showSetup(err){
+  show('#main',false);show('#gearBtn',false);show('#fsBtn',false);show('#setup',true);
+  $('#redir').textContent=REDIRECT;$('#clientIn').value=LS.get('jb_client')||'';
+  if(err){$('#setupErr').textContent=err;show('#setupErr',true)}
+}
+function showMain(){show('#setup',false);show('#main',true);show('#gearBtn',true);show('#fsBtn',true)}
+
+let wake=null;
+async function jukeboxMode(){
+  try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}
+  try{const el=document.documentElement;if(el.requestFullscreen)await el.requestFullscreen();else if(el.webkitRequestFullscreen)el.webkitRequestFullscreen()}catch(e){}
+  toast('Screen will stay on while the jukebox is open');
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(wake)jukeboxMode();poll()}});
+
+/* ---------- events ---------- */
+$('#copyRedir').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(REDIRECT);toast('Copied')}catch(e){toast('Press and hold the address to copy it')}});
+$('#connectBtn').addEventListener('click',()=>{const id=$('#clientIn').value.trim();if(!/^[0-9a-f]{32}$/i.test(id)){toast('That Client ID doesn’t look right. It is 32 letters and numbers.');return}LS.set('jb_client',id);login()});
+let sT;$('#searchIn').addEventListener('input',()=>{clearTimeout(sT);sT=setTimeout(()=>search(false),450)});
+$('#searchIn').addEventListener('keydown',e=>{if(e.key==='Enter'){clearTimeout(sT);search(false);e.target.blur()}});
+$('#moreBtn').addEventListener('click',()=>search(true));
+$('#resList').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(b)addTrack(+b.dataset.add,b)});
+$('#devList').addEventListener('click',e=>{const b=e.target.closest('[data-dev]');if(b)useDevice(b.dataset.dev)});
+$('#devRefresh').addEventListener('click',loadDevices);
+$('#playBtn').addEventListener('click',async()=>{try{await api('/me/player/'+(player&&player.is_playing?'pause':'play'),{method:'PUT'});setTimeout(poll,500)}catch(e){handleErr(e)}});
+$('#whoIn').value=LS.get('jb_who')||'';$('#whoIn').addEventListener('change',e=>LS.set('jb_who',e.target.value.trim()));
+$('#gearBtn').addEventListener('click',()=>show('#settings',true));
+$('#sClose').addEventListener('click',()=>show('#settings',false));
+$('#sDevice').addEventListener('click',()=>{show('#settings',false);loadDevices()});
+$('#sClear').addEventListener('click',()=>{picks=[];savePicks();show('#settings',false);loadQueue();toast('Names cleared')});
+$('#sSignout').addEventListener('click',signOut);
+$('#fsBtn').addEventListener('click',jukeboxMode);
+
+/* ---------- start ---------- */
+(async()=>{
+  const q=new URLSearchParams(location.search);
+  if(q.get('code')||q.get('error')){
+    history.replaceState(null,'',REDIRECT);
+    if(q.get('error'))return showSetup('Spotify said: '+q.get('error')+'. Try connecting again.');
+    if(q.get('state')!==LS.get('jb_state'))return showSetup('Sign-in got mixed up. Please tap Connect again.');
+    try{await tokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:REDIRECT,client_id:LS.get('jb_client'),code_verifier:LS.get('jb_verifier')})}
+    catch(e){return showSetup('Could not finish signing in: '+e.message)}
+  }
+  if(!LS.get('jb_client')||!LS.get('jb_refresh'))return showSetup();
+  showMain();poll();setInterval(poll,5000);setInterval(tick,1000);
+})();
+}
+</script>
+</body>
+</html>
