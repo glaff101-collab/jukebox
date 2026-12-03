@@ -106,7 +106,7 @@ header .dev b{color:var(--ok)}
   <h2>Where should the music play?</h2>
   <p class="muted">Pick a speaker, phone or TV below. Don't see yours? Open the Spotify app on it, play any song for a second, then tap Refresh.</p>
   <div id="devList"></div>
-  <p><button class="btn ghost" type="button" id="devRefresh">Refresh</button></p>
+  <p class="row" style="flex-wrap:wrap"><button class="btn ghost" type="button" id="devRefresh">Refresh</button><button class="btn ghost" type="button" id="devCancel">Cancel</button></p>
 </section>
 
 <style>
@@ -168,7 +168,7 @@ const SCOPES='user-read-playback-state user-modify-playback-state user-read-curr
 const fmt=ms=>{ms=Math.max(0,ms||0);const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 let picks=[];try{picks=JSON.parse(LS.get('jb_picks')||'[]')}catch(e){picks=[]}
 const savePicks=()=>LS.set('jb_picks',JSON.stringify(picks.slice(-200)));
-let player=null,lastTrack=null,lastPollAt=0,queueAt=0,searchQ='',searchOff=0;
+let picking=false,player=null,lastTrack=null,lastPollAt=0,queueAt=0,searchQ='',searchOff=0;
 
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3200)}
 const show=(id,on)=>$(id).classList.toggle('hidden',!on);
@@ -228,7 +228,7 @@ async function poll(){
     const id=player&&player.item?player.item.uri:null;
     if(id!==lastTrack){markPlayed(id);lastTrack=id;queueAt=0}
     renderNow();
-    if(!player||!player.device){if($('#devices').classList.contains('hidden'))loadDevices()}else show('#devices',false);
+    if(!player||!player.device){if($('#devices').classList.contains('hidden'))loadDevices()}else if(!picking)show('#devices',false);
     if(Date.now()-queueAt>20000)loadQueue();
   }catch(e){handleErr(e)}
 }
@@ -304,7 +304,7 @@ async function loadDevices(){
   }catch(e){handleErr(e)}
 }
 async function useDevice(id){
-  try{await api('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[id],play:true})});toast('Speaker set');show('#devices',false);setTimeout(poll,1200)}catch(e){handleErr(e)}
+  try{await api('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[id],play:true})});toast('Speaker set');picking=false;show('#devices',false);setTimeout(poll,1200)}catch(e){handleErr(e)}
 }
 
 /* ---------- errors ---------- */
@@ -347,7 +347,8 @@ $('#playBtn').addEventListener('click',async()=>{try{await api('/me/player/'+(pl
 $('#whoIn').value=LS.get('jb_who')||'';$('#whoIn').addEventListener('change',e=>LS.set('jb_who',e.target.value.trim()));
 $('#gearBtn').addEventListener('click',()=>show('#settings',true));
 $('#sClose').addEventListener('click',()=>show('#settings',false));
-$('#sDevice').addEventListener('click',()=>{show('#settings',false);loadDevices()});
+$('#sDevice').addEventListener('click',()=>{show('#settings',false);picking=true;loadDevices();$('#devices').scrollIntoView({behavior:'smooth',block:'start'})});
+$('#devCancel').addEventListener('click',()=>{picking=false;show('#devices',false)});
 $('#sClear').addEventListener('click',()=>{picks=[];savePicks();show('#settings',false);loadQueue();toast('Names cleared')});
 $('#sSignout').addEventListener('click',signOut);
 $('#fsBtn').addEventListener('click',jukeboxMode);
