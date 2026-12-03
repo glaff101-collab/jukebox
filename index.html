@@ -7,13 +7,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Jukebox</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Audiowide&family=Bungee&family=Cabin+Sketch:wght@700&family=Nunito:wght@400;700;800&family=Tilt+Neon&family=VT323&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Audiowide&family=Bungee&family=Cabin+Sketch:wght@700&family=Nunito:wght@400;700;800&family=Tilt+Neon&family=VT323&family=Yellowtail&display=swap" rel="stylesheet">
 <style>
 /* Themes ("skins"): classic red jukebox, Last Orders neon pub, Club 2000 UV & lasers */
 :root{--bg:#1c0709;--card:#2e0d11;--line:#ffffff1c;--ink:#fbefdc;--dim:#d6b9a3;--red:#d6283a;--amber:#ffb627;--btnInk:#2a0b0e;--ok:#5fd38d;--hf:Bungee,Impact,sans-serif;--h1c:#ffb627;--h1s:0 0 20px #ffb62760;--h2c:var(--ink);--h2s:none;--badge:#ffffff14;--badgeInk:var(--ink);
   --bodybg:radial-gradient(120% 55% at 50% -10%,#5a121b 0,#1c0709 62%)}
 :root[data-skin=pub]{--bg:#140b07;--card:linear-gradient(180deg,#3a2316,#26150d);--line:#ffffff17;--ink:#fff3e2;--dim:#d9bfa0;--red:#ff3ea5;--amber:#f2b33d;--btnInk:#2a1606;--ok:#7ce8ff;--hf:'Tilt Neon',Nunito,sans-serif;--h1c:#fff0f8;--h1s:0 0 4px #fff,0 0 10px #ff3ea5,0 0 22px #ff3ea5,0 0 42px #ff3ea5;--h2c:#e9fbff;--h2s:0 0 6px #3ee0ff,0 0 14px #3ee0ff;--badge:#f3e6cc;--badgeInk:#4a2a12;
   --bodybg:radial-gradient(90% 50% at 50% 0,#ff3ea52e,#0000 70%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='64'%3E%3Cg fill='%23ffb27a' fill-opacity='.06'%3E%3Crect x='2' y='2' width='92' height='28' rx='3'/%3E%3Crect x='-46' y='34' width='92' height='28' rx='3'/%3E%3Crect x='50' y='34' width='92' height='28' rx='3'/%3E%3C/g%3E%3C/svg%3E"),#140b07}
+:root[data-skin=bar]{--bg:#170d2a;--card:linear-gradient(180deg,#3d2616,#25160c);--line:#ffffff1c;--ink:#fff5fb;--dim:#dcc6ea;--red:#e8213b;--amber:#ffcf5a;--btnInk:#2a1606;--ok:#4dff95;--hf:Yellowtail,cursive;--h1c:#fff4fb;--h1s:0 0 4px #fff,0 0 12px #ff3d9e,0 0 26px #ff3d9e,0 0 48px #ff3d9e;--h2c:#effff4;--h2s:0 0 6px #4dff95,0 0 14px #1fd46a;--badge:#140204;--badgeInk:#ff3344;
+  --bodybg:radial-gradient(60% 50% at 90% 10%,#ff3d9e40,#0000 70%),radial-gradient(55% 50% at 5% 30%,#3d7bff38,#0000 70%),radial-gradient(80% 60% at 50% 110%,#ffcf5a1f,#0000 70%),#170d2a}
 :root[data-skin=club]{--bg:#06010d;--card:#140528cc;--line:#b14bff40;--ink:#f3ecff;--dim:#bfa8e6;--red:#ff2bd6;--amber:#39ff14;--btnInk:#06010d;--ok:#2ef2ff;--hf:Audiowide,Impact,sans-serif;--h1c:#39ff14;--h1s:0 0 6px #39ff14,0 0 18px #39ff14,0 0 36px #1aa30a;--h2c:#2ef2ff;--h2s:0 0 10px #2ef2ff88;--badge:#2ef2ff22;--badgeInk:#2ef2ff;
   --bodybg:radial-gradient(70% 45% at 15% 0,#b14bff38,#0000 70%),radial-gradient(70% 45% at 85% 100%,#ff2bd62e,#0000 70%),#06010d}
 *{box-sizing:border-box;min-width:0}
@@ -71,12 +73,37 @@ img.art,span.art{width:56px;height:56px;border-radius:8px;object-fit:cover;backg
 :root[data-skin=pub] li:nth-child(even) .score{transform:rotate(7deg)}
 :root[data-skin=pub] .votes .score{border-radius:10px;background:#f6ead0;transform:none}
 :root[data-skin=club] .score{box-shadow:0 0 10px #2ef2ff66;border:1px solid #2ef2ff88}
+:root[data-skin=bar] h1{font-size:clamp(38px,7vw,60px);padding:0 .15em .05em;position:relative;animation:flicker 8s infinite}
+:root[data-skin=bar] h1::after{content:"";position:absolute;left:-4%;right:-4%;bottom:-.12em;height:.5em;border:3px solid #8fe3ff;border-top:0;border-radius:0 0 50% 50%;box-shadow:0 6px 12px -4px #3ec8ff,inset 0 -6px 10px -6px #3ec8ff}
+:root[data-skin=bar] h2{font-family:Nunito,sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:.08em;font-size:18px}
+/* bunting: red, white & blue flags along the top */
+.bunting{display:none;position:fixed;top:0;left:0;right:0;height:34px;z-index:2;pointer-events:none;overflow:hidden;border-top:2px solid #0006}
+:root[data-skin=bar] .bunting{display:flex;justify-content:space-around}
+.bunting i{width:30px;height:30px;clip-path:polygon(0 0,100% 0,50% 100%);flex:none}
+.bunting i:nth-child(3n+1){background:#c8102e}.bunting i:nth-child(3n+2){background:#f4f4f4}.bunting i:nth-child(3n){background:#1d3f94}
+.bunting i:nth-child(odd){transform:translateY(-3px)}
+:root[data-skin=bar] .wrap{padding-top:44px}
+/* the bar top is sticker-bombed */
+:root[data-skin=bar] #searchCard{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cg fill-opacity='.22'%3E%3Crect x='14' y='20' width='70' height='40' rx='6' fill='%23ffcf3a' transform='rotate(-12 49 40)'/%3E%3Ccircle cx='150' cy='46' r='26' fill='%2335c7ff'/%3E%3Crect x='190' y='90' width='54' height='54' rx='10' fill='%23ff4fb8' transform='rotate(18 217 117)'/%3E%3Crect x='30' y='110' width='90' height='30' rx='15' fill='%233dff8a' transform='rotate(8 75 125)'/%3E%3Ccircle cx='120' cy='190' r='20' fill='%23ff6a3d'/%3E%3Crect x='170' y='190' width='70' height='44' rx='4' fill='%23ffffff' transform='rotate(-8 205 212)'/%3E%3Crect x='20' y='190' width='50' height='50' rx='25' fill='%23b07cff'/%3E%3Crect x='90' y='80' width='40' height='24' rx='4' fill='%23ffffff' transform='rotate(25 110 92)'/%3E%3C/g%3E%3C/svg%3E"),#0d0b0e;border:8px solid #4a2c17}
+/* Up next = the jukebox's title strips in a black console with chrome trim */
+:root[data-skin=bar] #queueCard,:root[data-skin=bar] #tv .side{background:linear-gradient(#141217,#0b0a0d);border:6px solid #b9bcc4;box-shadow:inset 0 0 0 2px #444,0 0 0 2px #2a2a2e,0 14px 34px #000a;border-radius:18px}
+:root[data-skin=bar] #queueCard .list li,:root[data-skin=bar] #tvList li{background:#fffdf4;color:#1b1b1b;border:0;border-top:4px solid #c8102e;border-bottom:4px solid #1d3f94;border-radius:6px;margin:8px 0;padding:8px 10px}
+:root[data-skin=bar] #queueCard .list li .a,:root[data-skin=bar] #tvList li .a,:root[data-skin=bar] #queueCard .num{color:#555}
+:root[data-skin=bar] #queueCard .list li .by{color:#178a43}
+:root[data-skin=bar] #queueCard .list li .why{color:#333}
+:root[data-skin=bar] #queueCard .list li.next{outline:3px solid #ffcf5a}
+:root[data-skin=bar] #queueCard .votes button{background:#0000000f;color:#222}
+:root[data-skin=bar] #queueCard .votes button.on.up{background:#1fbf5c;color:#fff}
+:root[data-skin=bar] .score{font-family:VT323,monospace;font-size:24px;border-radius:8px;background:#140204;color:#ff3344;text-shadow:0 0 6px #ff0022;box-shadow:inset 0 0 0 2px #330006}
+:root[data-skin=bar] .votes .score{font-size:20px}
+:root[data-skin=bar] .boost{border-color:#c8102e;color:#c8102e;background:#fff}
 @keyframes flash{from{opacity:.4}to{opacity:0}}
 .flash{position:fixed;inset:0;background:#fff;pointer-events:none;z-index:20;animation:flash .7s ease-out forwards}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.flash{display:none}}
 </style>
 </head>
 <body>
+<div class="bunting" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <div class="lasers" aria-hidden="true"><i style="--a:-50deg;--c:#39ff14"></i><i style="--a:-28deg;--c:#ff2bd6;animation-duration:6s"></i><i style="--a:-8deg;--c:#2ef2ff;animation-duration:8s"></i><i style="--a:12deg;--c:#39ff14;animation-duration:5.5s"></i><i style="--a:30deg;--c:#ff2bd6;animation-duration:7.5s"></i><i style="--a:50deg;--c:#2ef2ff;animation-duration:9s"></i><b></b></div>
 <div class="bubbles" aria-hidden="true"><i style="left:6%;animation-duration:14s;animation-delay:-3s;width:8px;height:8px"></i><i style="left:14%;animation-duration:18s;animation-delay:-9s;width:5px;height:5px"></i><i style="left:23%;animation-duration:12s;animation-delay:-1s;width:10px;height:10px"></i><i style="left:37%;animation-duration:20s;animation-delay:-12s;width:6px;height:6px"></i><i style="left:48%;animation-duration:15s;animation-delay:-5s;width:9px;height:9px"></i><i style="left:59%;animation-duration:17s;animation-delay:-2s;width:5px;height:5px"></i><i style="left:68%;animation-duration:13s;animation-delay:-8s;width:11px;height:11px"></i><i style="left:77%;animation-duration:19s;animation-delay:-4s;width:7px;height:7px"></i><i style="left:86%;animation-duration:16s;animation-delay:-11s;width:6px;height:6px"></i><i style="left:94%;animation-duration:14s;animation-delay:-6s;width:9px;height:9px"></i></div>
 
@@ -238,10 +265,11 @@ header .dev b{color:var(--ok)}
 :root:not(.tv) #tvBg{display:none}
 #tv{height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;gap:2vw;padding:2.2vw 3vw 0;position:relative;z-index:1}
 #tv .top{display:flex;align-items:center;gap:2vw}
-#tv h1{font-size:4.4vw}
-#tv .join{margin-left:auto;display:flex;align-items:center;gap:1.4vw;font-size:1.5vw;text-align:right}
+#tv h1{font-size:4.4vw;flex:none}
+#tv .sign2{flex:none;white-space:nowrap}
+#tv .join{margin-left:auto;flex:none;display:flex;align-items:center;gap:1.4vw;font-size:1.5vw;text-align:right}
 #tv .join .qrBox{width:14vw;height:14vw;padding:.7vw;border-radius:1vw}
-#tv .join>div:first-child{font-size:1.9vw;font-weight:800;line-height:1.25}
+#tv .join>div:first-child{font-size:1.8vw;font-weight:800;line-height:1.25;max-width:21vw}
 #tv .grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:3vw;min-height:0}
 #tv .nowT{display:flex;gap:2.5vw;align-items:center;min-height:0}
 .artWrap{position:relative;width:24vw;height:24vw;flex:none}
@@ -265,6 +293,32 @@ header .dev b{color:var(--ok)}
 :root[data-skin=club] #tv .side{animation:pulse .469s ease-in-out infinite alternate}
 @keyframes pulse{from{box-shadow:0 0 1vw #b14bff33}to{box-shadow:0 0 3vw #b14bff88}}
 :root[data-skin=club] #tv:not(.playing) .side{animation:none}
+/* bar: neon pink script logo, Happy Hour plaque, Edison bulbs on the beam, QR in a roundel */
+:root[data-skin=bar] #tv{padding-top:4.2vw}
+:root.tv[data-skin=bar] .bunting{height:3.6vw}
+:root.tv[data-skin=bar] .bunting i{width:3.2vw;height:3.2vw}
+:root[data-skin=bar] #tv h1{font-size:6vw}
+.s-bar{display:none}
+:root[data-skin=bar] .sign2{display:block;animation:none;transform:rotate(-3deg);font-family:'Abril Fatface',serif;font-size:2.4vw;letter-spacing:.06em;color:#f3c35a;text-shadow:0 .15vw 0 #5a3a0a,0 0 .4vw #0008;padding:.5vw 2vw;border-radius:.4vw;background:linear-gradient(90deg,#1d3f94 0 22%,#0000 22%),repeating-linear-gradient(#c8102e 0 .7vw,#f6f2ea .7vw 1.4vw);box-shadow:0 .5vw 1.5vw #000a}
+:root[data-skin=bar] .sign2 .s-pub{display:none}:root[data-skin=bar] .sign2 .s-bar{display:inline}
+.bulbs{display:none;flex:1;min-width:10vw;position:relative;height:9vw;align-self:flex-start;margin-top:-1vw}
+:root[data-skin=bar] .bulbs{display:block}
+.bulbs::before{content:"";position:absolute;left:0;right:0;top:0;height:1.3vw;border-radius:.2vw;background:linear-gradient(#a8743f,#7a4f26);box-shadow:0 .4vw .8vw #0008}
+.bulbs i{position:absolute;top:1.3vw;width:.15vw;background:#111;height:var(--l)}
+.bulbs i::after{content:"";position:absolute;left:50%;top:100%;width:1.9vw;height:2.6vw;transform:translateX(-50%);border-radius:45% 45% 50% 50%;background:radial-gradient(circle at 50% 60%,#fff6d0,#ffc65a 40%,#ff9a2a88 70%,#0000 72%);box-shadow:0 0 2vw 1vw #ffb84d55;animation:glow 4s ease-in-out infinite alternate}
+.bulbs i::before{content:"";position:absolute;left:50%;top:calc(100% - .8vw);width:1vw;height:1vw;transform:translateX(-50%);background:linear-gradient(90deg,#8a6a2a,#e6c56a,#8a6a2a);border-radius:.15vw;z-index:1}
+@keyframes glow{from{filter:brightness(.85)}to{filter:brightness(1.15)}}
+:root[data-skin=bar] #tv .join .qrBox{width:15vw;height:15vw;border-radius:50%;padding:2.6vw;box-shadow:0 0 0 1.3vw #1d3f94,0 0 2vw 1.3vw #0008}
+:root[data-skin=bar] #tv .lbl{display:inline-block;font-size:1.5vw;color:#f1fff5;text-shadow:0 0 4px #fff,0 0 10px #2bff7a,0 0 20px #2bff7a;border:.22vw solid #d8ffe5;border-radius:2vw;padding:.2vw 1.2vw;box-shadow:0 0 10px #2bff7a,inset 0 0 10px #2bff7a;margin-bottom:.8vw}
+:root[data-skin=bar] #tvArt{border:.5vw solid #d9dbe0;border-radius:.6vw;box-shadow:0 0 0 .2vw #555,0 3vw 6vw #000c,0 0 6vw #ff3d9e44}
+:root[data-skin=bar] #tvList .t{color:#1b1b1b}
+:root[data-skin=bar] #tvList .score{font-size:2vw}
+:root[data-skin=bar] #tv .side h2{font-size:1.7vw;color:#ff3344;text-shadow:0 0 8px #ff0022;font-family:VT323,monospace;letter-spacing:.15em}
+:root[data-skin=bar] .ticker{font-family:VT323,monospace;font-size:2.4vw;color:#ff3344;text-shadow:0 0 6px #ff0022;background:radial-gradient(#ffffff0f 1px,#0000 1.5px) 0 0/5px 5px,#0c0000;border-top:.3vw solid #b9bcc4}
+:root[data-skin=bar] .ticker b{color:#ffd0d4}
+:root[data-skin=bar] #recap .ticker{font-size:22px}:root.tv[data-skin=bar] #recap .ticker{font-size:2.2vw}
+:root[data-skin=bar] #announce div{background:#fffdf4;color:#1b1b1b;border-top:.4vw solid #c8102e;border-bottom:.4vw solid #1d3f94;font-weight:800}
+:root[data-skin=bar] #intro .n{font-size:7vw}
 /* club: equaliser */
 .eq{display:none;height:5vw;gap:.35vw;align-items:flex-end;margin:0 -1vw}
 :root[data-skin=club] .eq{display:flex}
@@ -318,7 +372,7 @@ header .dev b{color:var(--ok)}
 <div id="tvBg" aria-hidden="true"></div>
 <div id="tv" class="hidden">
   <div class="top">
-    <h1 data-text="Jukebox">Jukebox</h1><div class="sign2">Last orders</div>
+    <h1 data-text="Jukebox">Jukebox</h1><div class="sign2"><span class="s-pub">Last orders</span><span class="s-bar">HAPPY HOUR</span></div><div class="bulbs" aria-hidden="true"><i style="left:12%;--l:2.5vw"></i><i style="left:31%;--l:4vw"></i><i style="left:50%;--l:2vw"></i><i style="left:69%;--l:4.5vw"></i><i style="left:88%;--l:3vw"></i></div>
     <div class="join"><div>Scan with your phone camera<br>to pick songs &amp; vote</div><div class="qrBox" id="tvQr"></div></div>
   </div>
   <div class="grid">
@@ -344,7 +398,7 @@ header .dev b{color:var(--ok)}
 .overlay{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10;overflow:auto}
 .overlay>.card{max-width:480px;width:100%;background:var(--bg);background-image:none}
 .overlay .card>button,.overlay .stack button{width:100%;margin-top:10px}
-.skins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.skins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .skins button{margin:0;width:auto;padding:0 6px;font-size:14px}
 .skins button.on{outline:3px solid var(--amber)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);opacity:0;background:var(--ink);color:#1a0a06;padding:14px 20px;border-radius:14px;font-weight:800;transition:.25s;z-index:30;max-width:90vw;text-align:center;pointer-events:none}
@@ -363,7 +417,7 @@ header .dev b{color:var(--ok)}
     <div id="ownerView" class="hidden stack">
       <h2>Owner settings</h2>
       <div class="label">Theme</div>
-      <div class="skins" id="skinBtns"><button class="btn ghost" type="button" data-skin="classic">Classic</button><button class="btn ghost" type="button" data-skin="pub">Last Orders</button><button class="btn ghost" type="button" data-skin="club">Club 2000</button></div>
+      <div class="skins" id="skinBtns"><button class="btn ghost" type="button" data-skin="bar">Happy Hour</button><button class="btn ghost" type="button" data-skin="classic">Classic</button><button class="btn ghost" type="button" data-skin="pub">Last Orders</button><button class="btn ghost" type="button" data-skin="club">Club 2000</button></div>
       <button class="btn red" type="button" id="sRemove">Remove individual songs</button>
       <button class="btn red" type="button" id="sClearAll">Clear the whole list</button>
       <button class="btn" type="button" id="sRecap">Show end-of-night recap</button>
@@ -415,7 +469,7 @@ header .dev b{color:var(--ok)}
 </div>
 
 <div id="toast" role="status"></div>
-<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 9</p>
+<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 10</p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -441,7 +495,7 @@ const TV=QS.has('tv');
 const GUEST=!TV&&!!QS.get('room');
 const SCOPES='user-read-playback-state user-modify-playback-state user-read-currently-playing';
 const VOTE_OUT=-3,MAX_PER_PHONE=5,QUEUE_AHEAD=25000;
-const RECAP_TITLES={classic:'What a night!',pub:'Time, please!',club:'Lights up!'};
+const RECAP_TITLES={bar:'Happy hour’s over!',classic:'What a night!',pub:'Time, please!',club:'Lights up!'};
 
 /* ================= themes ================= */
 let shownSkin='';
@@ -584,7 +638,7 @@ function markAdded(uri){added.add(uri);renderResults();$('#whyIn').value=''}
 let player=null,lastTrack=null,lastPollAt=0,picking=false,pausedByOwner=false,curInfo=null;
 let list=load('jb_list',[]),sent=load('jb_sent',null),nowItem=load('jb_now',null);
 let hist=load('jb_hist',[]),booed=load('jb_booed',[]),coins=load('jb_coins',{}),votesCast=load('jb_votes',0),recapOn=load('jb_recap',false);
-let skin=LS.get('jb_skin')||'classic';
+let skin=LS.get('jb_skin')||'bar';
 const cache=new Map();
 const saveAll=()=>{store('jb_list',list);store('jb_sent',sent);store('jb_now',nowItem);store('jb_hist',hist.slice(-300));store('jb_booed',booed.slice(-100));store('jb_coins',coins);store('jb_votes',votesCast);store('jb_recap',recapOn)};
 const score=it=>Object.values(it.votes||{}).reduce((a,b)=>a+b,0);
