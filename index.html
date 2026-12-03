@@ -265,7 +265,7 @@ async function search(more){
   if(!q){$('#resList').innerHTML='';show('#moreBtn',false);show('#resHint',true);return}
   if(!more){searchQ=q;searchOff=0;lastResults=[]}
   try{
-    const r=await api('/search?'+new URLSearchParams({q:searchQ,type:'track',limit:10,offset:searchOff,market:'from_token'}));
+    const r=await api('/search?'+new URLSearchParams({q:searchQ,type:'track',limit:10,offset:searchOff}));
     if(searchQ!==$('#searchIn').value.trim())return;
     const items=(r&&r.tracks&&r.tracks.items||[]).filter(Boolean);
     lastResults=lastResults.concat(items);searchOff+=items.length;
@@ -313,7 +313,7 @@ function handleErr(e){
   if(e.reason==='NO_ACTIVE_DEVICE'||e.status===404){toast('Choose a speaker first');loadDevices();return}
   if(e.reason==='PREMIUM_REQUIRED'){toast('This needs Spotify Premium');return}
   if(e.status===429){toast('Spotify is busy, try again in a moment');return}
-  if(e.status===403){toast('Spotify refused that. Check your app settings.');return}
+  if(e.status===403){toast('Spotify refused that (403: '+(e.message||'Forbidden')+')');return}
   toast(e.message||'Something went wrong');
 }
 function signOutSoft(msg){['jb_access','jb_refresh','jb_exp'].forEach(LS.del);showSetup(msg)}
