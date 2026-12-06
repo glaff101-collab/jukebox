@@ -201,7 +201,8 @@ header .dev b{color:var(--ok)}
 .score{font-weight:800;font-variant-numeric:tabular-nums;min-width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;background:var(--badge);color:var(--badgeInk)}
 .votes{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none}
 .votes .score{min-width:38px;height:30px;border-radius:10px;font-size:15px}
-.votes button{min-height:40px;width:48px;padding:0;background:#ffffff14;color:var(--ink);font-size:18px;border-radius:10px}
+.votes button{min-height:40px;width:48px;padding:0;background:#ffffff14;color:var(--ink);font-size:20px;border-radius:10px;filter:grayscale(.6);opacity:.8}
+.votes button.on{filter:none;opacity:1}
 .votes button.on.up{background:var(--ok);color:#06210f}.votes button.on.down{background:var(--red);color:#fff}
 .boost{min-height:36px;padding:0 12px;margin-top:6px;background:transparent;border:2px solid var(--amber);color:var(--amber);border-radius:999px;font-size:14px}
 .tag{display:inline-block;font-size:12px;font-weight:800;background:var(--amber);color:var(--btnInk);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px}
@@ -469,10 +470,10 @@ header .dev b{color:var(--ok)}
 </div>
 
 <div id="toast" role="status"></div>
-<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 11</p>
+<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 13</p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -538,7 +539,7 @@ function renderList(){
   if(view.next)h+='<li class="next"><span class="num">▶</span>'+songHTML(view.next)+'<span class="muted small" style="flex:none">Next up</span></li>';
   h+=view.list.map((s,i)=>{
     let right;
-    if(GUEST)right='<div class="votes"><button type="button" class="up'+(s.mine>0?' on':'')+'" data-vote="'+esc(s.id)+'" data-v="1" aria-label="Vote up">▲</button><span class="score">'+sc(s)+'</span><button type="button" class="down'+(s.mine<0?' on':'')+'" data-vote="'+esc(s.id)+'" data-v="-1" aria-label="Vote down">▼</button></div>';
+    if(GUEST)right='<div class="votes"><button type="button" class="up'+(s.mine>0?' on':'')+'" data-vote="'+esc(s.id)+'" data-v="1" aria-label="Thumbs up">👍</button><span class="score">'+sc(s)+'</span><button type="button" class="down'+(s.mine<0?' on':'')+'" data-vote="'+esc(s.id)+'" data-v="-1" aria-label="Thumbs down">👎</button></div>';
     else right=owner?'<button class="btn rem" type="button" data-rem="'+esc(s.id)+'">Remove</button>':'<span class="score">'+sc(s)+'</span>';
     const boost=GUEST&&i>0?'<button class="boost" type="button" data-boost="'+esc(s.id)+'">Boost ↑</button>':'';
     return '<li><span class="num">'+(i+1)+'</span>'+songHTML(s,boost)+right+'</li>';
@@ -804,47 +805,56 @@ async function useDevice(id){
   try{await api('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[id],play:true})});pausedByOwner=false;toast('Speaker set');picking=false;show('#devices',false);setTimeout(poll,1200)}catch(e){handleErr(e)}
 }
 
-/* --- phones & TV meet the host peer-to-peer (PeerJS) --- */
-let peer=null,conns=new Set(),room=LS.get('jb_room');
-function broadcast(){
-  for(const c of conns){if(c.open){try{c.send(Object.assign({t:'state'},stateFor(c.voter||c.peer)))}catch(e){}}}
-  const phones=[...conns].filter(c=>!c.isTV).length,tvs=conns.size-phones;
-  $('#qrStatus').textContent=peer&&peer.open?(phones+' phone'+(phones===1?'':'s')+' connected'+(tvs?' · TV connected':'')):'Starting phone voting…';
+/* --- phones & TV talk to the host through public MQTT message brokers (works across any network) --- */
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const T=(code,x)=>'jukeboxparty/v1/'+code+'/'+x;
+let mq=[],seen={},room=LS.get('jb_room'),lastPub=0;
+const safeId=v=>/^[a-z0-9-]{4,40}$/.test(v||'');
+const h8=k=>String(k).slice(0,8);
+function publicState(){
+  const st=stateFor('');
+  st.list=sorted().map(x=>{const p=pub(x,'');p.v={};for(const k in (x.votes||{}))p.v[h8(k)]=x.votes[k];return p});
+  st.coins={};for(const k in coins)st.coins[h8(k)]=coins[k];
+  st.at=Date.now();return st;
 }
-function hostPeer(){
+function pubAll(topic,obj,retain){const s=JSON.stringify(obj);for(const c of mq){if(c.connected){try{c.publish(topic,s,{qos:0,retain:!!retain})}catch(e){}}}}
+function broadcast(){
+  if(!room)return;
+  const code=room.slice(4);
+  if(mq.length)pubAll(T(code,'state'),publicState(),true);
+  const now=Date.now(),vs=Object.values(seen).filter(x=>now-x.t<75000);
+  const phones=vs.filter(x=>!x.tv).length,tvs=vs.length-phones,up=mq.filter(c=>c.connected).length;
+  $('#qrStatus').textContent=typeof mqtt==='undefined'?'Phone voting could not load. Check the internet, then reload.':
+    up?(phones+' phone'+(phones===1?'':'s')+' connected'+(tvs?' · TV connected':'')):'Connecting phone voting…';
+}
+function hostNet(){
   if(!room||!/^jbx-[a-z0-9]{6}$/.test(room)){room='jbx-'+rand(6,'abcdefghjkmnpqrstuvwxyz23456789');LS.set('jb_room',room)}
   const code=room.slice(4);
   $('#qrLink').textContent=BASE+'?room='+code;$('#tvCodeShow').textContent=code.toUpperCase();
   drawQR($('#qrBox'),BASE+'?room='+code);
-  if(typeof Peer==='undefined'){$('#qrBox').textContent='Phone voting could not load.';$('#qrStatus').textContent='Check the internet connection, then reload.';return}
-  try{peer=new Peer(room)}catch(e){return}
-  peer.on('open',broadcast);
-  peer.on('connection',onPhone);
-  peer.on('disconnected',()=>{setTimeout(()=>{try{if(peer&&!peer.destroyed)peer.reconnect()}catch(e){}},3000)});
-  peer.on('error',e=>{
-    $('#qrStatus').textContent='Phone voting problem: '+(e.type||'unknown')+'. Retrying…';
-    if(['unavailable-id','network','server-error','socket-error','disconnected'].includes(e.type)){
-      $('#qrStatus').textContent=e.type==='unavailable-id'?'Waiting for an old connection to close…':'Reconnecting phone voting…';
-      try{peer.destroy()}catch(x){}peer=null;setTimeout(hostPeer,6000);
-    }
-  });
+  if(typeof mqtt==='undefined'){broadcast();return}
+  for(const url of BROKERS){
+    let c;try{c=mqtt.connect(url,{clientId:'jbh'+rand(12),reconnectPeriod:4000,connectTimeout:10000,clean:true})}catch(e){continue}
+    c.on('connect',()=>{c.subscribe(T(code,'in'));broadcast()});
+    c.on('message',(t,b)=>{let m;try{m=JSON.parse(b.toString())}catch(e){return}handleIn(m,code)});
+    c.on('offline',broadcast);c.on('error',()=>{});
+    mq.push(c);
+  }
 }
-function onPhone(c){
-  conns.add(c);
-  c.on('data',async m=>{
-    if(!m||typeof m!=='object')return;
-    const voter=c.voter||c.peer;
-    try{
-      if(m.t==='hello'){c.voter=clean(m.voter,40)||c.peer;c.isTV=!!m.tv;c.send(Object.assign({t:'state'},stateFor(c.voter)));broadcast()}
-      else if(c.isTV)return;
-      else if(m.t==='search'){const r=await spotifySearch(clean(m.q,100),Math.max(0,Math.min(90,+m.off||0)));c.send({t:'results',rid:m.rid,items:r.items,more:r.more})}
-      else if(m.t==='add'){const r=addItem(String(m.uri||''),m.by,m.note,voter);c.send({t:'added',uri:m.uri,ok:r===true,msg:r===true?'':r})}
-      else if(m.t==='vote'){vote(String(m.id||''),voter,+m.v||0)}
-      else if(m.t==='boost'){const r=boost(String(m.id||''),voter,m.kind==='top'?'top':'one');c.send({t:'boosted',ok:r===true,msg:r===true?'':r,kind:m.kind})}
-    }catch(e){try{c.send({t:'oops',msg:'The jukebox couldn’t do that just now'})}catch(x){}}
-  });
-  c.on('close',()=>{conns.delete(c);broadcast()});
-  c.on('error',()=>{conns.delete(c)});
+function stopNet(){for(const c of mq){try{c.end(true)}catch(e){}}mq=[];seen={}}
+async function handleIn(m,code){
+  if(!m||typeof m!=='object'||!safeId(m.from))return;
+  const voter=m.from;
+  const reply=o=>pubAll(T(code,'to/'+voter),o,false);
+  const first=!seen[voter];seen[voter]={t:Date.now(),tv:!!m.tv};
+  if(first)broadcast();
+  if(m.tv||m.t==='hello')return;
+  try{
+    if(m.t==='search'){const r=await spotifySearch(clean(m.q,100),Math.max(0,Math.min(90,+m.off||0)));reply({t:'results',rid:m.rid,items:r.items,more:r.more})}
+    else if(m.t==='add'){const r=addItem(String(m.uri||''),m.by,m.note,voter);reply({t:'added',uri:m.uri,ok:r===true,msg:r===true?'':r})}
+    else if(m.t==='vote'){vote(String(m.id||''),voter,+m.v||0)}
+    else if(m.t==='boost'){const r=boost(String(m.id||''),voter,m.kind==='top'?'top':'one');reply({t:'boosted',ok:r===true,msg:r===true?'':r,kind:m.kind})}
+  }catch(e){reply({t:'oops',msg:'The jukebox couldn’t do that just now'})}
 }
 
 /* --- owner --- */
@@ -895,35 +905,44 @@ async function jukeboxMode(){
 }
 
 /* ================= REMOTE (a phone, or the TV) ================= */
-let gpeer=null,gconn=null,myId=LS.get('jb_voter'),rid=0,retrying=false,remoteRoom='',tries=0,lastWhy='',connT=null;
-if(!myId){myId=rand(16);LS.set('jb_voter',myId)}
+let gc=null,myId=LS.get('jb_voter'),rid=0,remoteRoom='',bi=0,tries=0,lastWhy='',lastStateAt=0,failT=null;
+if(!myId||!/^[a-z0-9]{16}$/.test(myId)){myId=rand(16);LS.set('jb_voter',myId)}
 if(TV||GUEST)applySkin(seenSkin);
+const myFrom=()=>TV?'tv-'+myId:myId;
 function remoteConnect(){
-  if(typeof Peer==='undefined'){status('Couldn’t load the jukebox connection. Check your internet and reload.');return}
-  tries++;retrying=false;
-  if(!TV)status(tries===1?'Connecting to the jukebox…':'Still trying to reach the jukebox (attempt '+tries+')…'+(lastWhy?' Reason: '+lastWhy:'')+' Check the host phone has the jukebox open with its screen on.');
-  try{gpeer=new Peer()}catch(e){lastWhy='could not start';return remoteRetry()}
-  clearTimeout(connT);connT=setTimeout(()=>{if(!(gconn&&gconn.open)){lastWhy='no answer from the host';remoteRetry()}},12000);
-  gpeer.on('open',()=>{
-    gconn=gpeer.connect('jbx-'+remoteRoom,{reliable:true});
-    gconn.on('open',()=>{clearTimeout(connT);tries=0;lastWhy='';gconn.send({t:'hello',voter:TV?'tv-'+myId:myId,tv:TV});status('')});
-    gconn.on('data',onHost);
-    gconn.on('close',remoteRetry);
-    gconn.on('error',remoteRetry);
+  if(typeof mqtt==='undefined'){status('Couldn’t load the jukebox connection. Check your internet and reload.');return}
+  tries++;
+  if(!TV)status(tries===1?'Connecting to the jukebox…':'Still trying to reach the jukebox (attempt '+tries+')…'+(lastWhy?' Reason: '+lastWhy+'.':''));
+  try{if(gc)gc.end(true)}catch(e){}
+  const c=mqtt.connect(BROKERS[bi%BROKERS.length],{clientId:'jbg'+rand(12),reconnectPeriod:4000,connectTimeout:10000,clean:true});
+  gc=c;let got=false;
+  clearTimeout(failT);
+  failT=setTimeout(()=>{if(got||gc!==c)return;lastWhy=c.connected?'the jukebox isn’t open (or is asleep) on the host':'couldn’t reach the connection service';bi++;remoteConnect()},12000);
+  c.on('connect',()=>{c.subscribe([T(remoteRoom,'state'),T(remoteRoom,'to/'+myFrom())]);sendQuiet({t:'hello'})});
+  c.on('message',(t,b)=>{
+    if(gc!==c)return;
+    let m;try{m=JSON.parse(b.toString())}catch(e){return}
+    if(t===T(remoteRoom,'state')){
+      if(m.at&&Date.now()-m.at>90000){lastWhy='the jukebox isn’t open (or is asleep) on the host';return}
+      got=true;clearTimeout(failT);tries=0;lastWhy='';lastStateAt=Date.now();status('');m.t='state';
+    }
+    onHost(m);
   });
-  gpeer.on('error',e=>{lastWhy=e.type==='peer-unavailable'?'the jukebox isn’t open (or is asleep) on the host phone':(e.type||'connection error');remoteRetry()});
+  c.on('error',()=>{});
 }
-function remoteRetry(){
-  if(retrying)return;retrying=true;
-  if(TV)$('#tvTitle').textContent='Looking for the jukebox…';
-
-  setTimeout(()=>{try{gpeer&&gpeer.destroy()}catch(e){}remoteConnect()},4000);
-}
-function send(m){if(gconn&&gconn.open){gconn.send(m);return true}toast('Not connected to the jukebox yet');return false}
+setInterval(()=>{
+  if(!(TV||GUEST))return;
+  sendQuiet({t:'hello'});
+  if(lastStateAt&&Date.now()-lastStateAt>25000&&!TV)status('Waiting for the jukebox… Check the host has it open with the screen on.');
+},30000);
+function sendQuiet(m){if(gc&&gc.connected){try{gc.publish(T(remoteRoom,'in'),JSON.stringify(Object.assign({from:myFrom(),tv:TV},m)))}catch(e){}return true}return false}
+function send(m){if(sendQuiet(m))return true;toast('Not connected to the jukebox yet');return false}
 function onHost(m){
   if(!m||typeof m!=='object')return;
   if(m.t==='state'){
-    view={now:m.now,next:m.next,list:Array.isArray(m.list)?m.list:[],tape:Array.isArray(m.tape)?m.tape:[],recap:m.recap||null,coins:+m.coins||0,code:normCode(m.code)};
+    const me=h8(myId);
+    const list=(Array.isArray(m.list)?m.list:[]).map(s=>Object.assign({},s,{mine:(s.v&&s.v[me])||0}));
+    view={now:m.now,next:m.next,list,tape:Array.isArray(m.tape)?m.tape:[],recap:m.recap||null,coins:+((m.coins||{})[me]||0),code:normCode(m.code)};
     viewAt=Date.now();applySkin(m.skin);LS.set('jb_seen_skin',m.skin||'bar');renderNow();
     if(TV)renderTV();else renderList();
     renderRecap();
@@ -976,9 +995,9 @@ if(TV){
   document.querySelectorAll('.hostOnly').forEach(el=>el.classList.add('hidden'));
   show('#main',true);
   $('#devLabel').textContent='Pick songs and vote';
-  $('#qHelp').textContent='Tap ▲ for songs you love and ▼ for ones you don’t. Most-liked songs play first; three thumbs down and a song is out. Every song you add earns a coin: spend 1 to bump a song up one place, or 3 to send it to the top.';
+  $('#qHelp').textContent='Tap 👍 for songs you love and 👎 for ones you don’t. Most-liked songs play first; three thumbs down and a song is out. Every song you add earns a coin: spend 1 to bump a song up one place, or 3 to send it to the top.';
   renderList();remoteConnect();
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!(gconn&&gconn.open))remoteRetry()});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!(gc&&gc.connected)){tries=0;remoteConnect()}});
 }else{
   $('#copyRedir').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(BASE);toast('Copied')}catch(e){toast('Press and hold the address to copy it')}});
   $('#connectBtn').addEventListener('click',()=>{const id=$('#clientIn').value.trim();if(!/^[0-9a-f]{32}$/i.test(id)){toast('That Client ID doesn’t look right. It is 32 letters and numbers.');return}LS.set('jb_client',id);login()});
@@ -1006,11 +1025,11 @@ if(TV){
   $('#sRecap').addEventListener('click',()=>{show('#settings',false);recapOn=true;saveAll();refresh()});
   $('#sNewNight').addEventListener('click',()=>{show('#settings',false);hist=[];booed=[];coins={};votesCast=0;recapOn=false;curInfo=null;saveAll();refresh();toast('New night started. Coins and recap reset.')});
   $('#sDevice').addEventListener('click',()=>{show('#settings',false);picking=true;loadDevices();$('#devices').scrollIntoView({behavior:'smooth',block:'start'})});
-  $('#sNewRoom').addEventListener('click',()=>{show('#settings',false);LS.del('jb_room');room=null;for(const c of conns){try{c.close()}catch(e){}}conns.clear();try{peer&&peer.destroy()}catch(e){}peer=null;hostPeer();toast('New code made. Phones and the TV need the new code.')});
+  $('#sNewRoom').addEventListener('click',()=>{show('#settings',false);if(room)pubAll(T(room.slice(4),'state'),'',true);stopNet();LS.del('jb_room');room=null;hostNet();toast('New code made. Phones and the TV need the new code.')});
   $('#sNewPin').addEventListener('click',()=>openSettings(true));
   $('#sSignout').addEventListener('click',()=>{['jb_access','jb_refresh','jb_exp'].forEach(LS.del);location.reload()});
   $('#fsBtn').addEventListener('click',jukeboxMode);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(wake)keepAwake();poll();if(peer&&peer.disconnected&&!peer.destroyed){try{peer.reconnect()}catch(e){}}else if(!peer)hostPeer()}});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(wake)keepAwake();poll()}});
 
   (async()=>{
     if(QS.get('code')||QS.get('error')){
@@ -1023,7 +1042,7 @@ if(TV){
     if(!LS.get('jb_client')||!LS.get('jb_refresh'))return showSetup();
     show('#setup',false);show('#main',true);show('#gearBtn',true);show('#fsBtn',true);
     ['jb_picks','jb_rejects'].forEach(LS.del);
-    applySkin(skin);refresh();poll();setInterval(poll,5000);hostPeer();
+    applySkin(skin);refresh();poll();setInterval(poll,5000);hostNet();
   })();
 }
 }
