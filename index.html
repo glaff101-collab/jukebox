@@ -470,7 +470,7 @@ header .dev b{color:var(--ok)}
 </div>
 
 <div id="toast" role="status"></div>
-<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 13</p>
+<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 15</p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -495,7 +495,7 @@ const normCode=s=>String(s||'').toLowerCase().replace(/^jbx-/,'').replace(/[^a-z
 const TV=QS.has('tv');
 const GUEST=!TV&&!!QS.get('room');
 const SCOPES='user-read-playback-state user-modify-playback-state user-read-currently-playing';
-const VOTE_OUT=-3,MAX_PER_PHONE=5,QUEUE_AHEAD=25000;
+const VOTE_OUT=-3,MAX_PER_PHONE=5;
 const RECAP_TITLES={bar:'Happy hour’s over!',classic:'What a night!',pub:'Time, please!',club:'Lights up!'};
 
 /* ================= themes ================= */
@@ -709,6 +709,7 @@ function handleErr(e){
 /* --- playing & feeding the list to Spotify --- */
 async function poll(){
   try{
+    const prev=player,prevAt=lastPollAt;
     player=await api('/me/player?additional_types=episode');lastPollAt=Date.now();
     const it=player&&player.item,id=it?it.uri:null;
     if(id!==lastTrack){
@@ -717,29 +718,33 @@ async function poll(){
       if(sent&&id===sent.uri){nowItem=sent;sent=null}
       else if(nowItem&&id!==nowItem.uri){nowItem=null}
       const mine=nowItem&&it&&nowItem.uri===id;
-      curInfo=it&&it.type==='track'?{name:it.name,artist:(it.artists||[]).map(a=>a.name).join(', '),by:mine?nowItem.by:'',jb:!!mine,score:mine?(nowItem.finalScore||0):0}:null;
+      curInfo=it&&it.type==='track'?{name:it.name,uri:it.uri,aid:((it.artists||[])[0]||{}).id||'',artist:(it.artists||[]).map(a=>a.name).join(', '),by:mine?nowItem.by:'',jb:!!mine,score:mine?(nowItem.finalScore||0):0}:null;
       saveAll();
     }
-    if(sent&&Date.now()-(sent.sentAt||0)>20*60000){sent=null;saveAll()}
+    await checkSent();
     $('#devLabel').innerHTML=player&&player.device?'Playing on <b>'+esc(player.device.name)+'</b>':'No speaker chosen';
     if(!player||!player.device){if($('#devices').classList.contains('hidden'))loadDevices()}else if(!picking)show('#devices',false);
     await feed();
+    await keepMusic(prev,prevAt);
     refresh();
   }catch(e){handleErr(e)}
 }
-let feeding=false,fastT=null;
+let feeding=false,checkAt=0;
+/* Keep exactly one jukebox pick waiting in Spotify's own queue at all times, so the next song
+   is lined up even if this page is asleep when the current song ends. Books and podcasts
+   don't hold the jukebox up: a waiting pick starts straight away. */
 async function feed(){
-  if(feeding||sent||!list.length||!player||!player.device)return;
+  if(feeding||!list.length||!player||!player.device)return;
   const it=player.item;
   const idle=!player.is_playing&&!pausedByOwner;
-  const left=it&&player.is_playing?it.duration_ms-(player.progress_ms||0):Infinity;
-  clearTimeout(fastT);
-  if(!idle){if(left<QUEUE_AHEAD+6000&&left>QUEUE_AHEAD)fastT=setTimeout(poll,left-QUEUE_AHEAD+300);if(left>QUEUE_AHEAD)return}
+  const book=!!(it&&it.type!=='track'&&player.is_playing);
+  if(!idle&&!player.is_playing)return;          // the owner paused it
+  if(sent&&!book&&!idle)return;                  // a pick is already lined up
   feeding=true;
   const top=sorted()[0];
   try{
     top.finalScore=score(top);
-    if(idle){
+    if(idle||book){
       await api('/me/player/play',{method:'PUT',body:JSON.stringify({uris:[top.uri]})});
       list=list.filter(x=>x!==top);nowItem=top;
     }else{
@@ -749,6 +754,60 @@ async function feed(){
     saveAll();
   }catch(e){delete top.finalScore;handleErr(e)}
   feeding=false;
+}
+/* --- always music: books & podcasts get replaced, and when the jukebox list runs out
+   Spotify carries on with song radio from the last jukebox song, not the old session --- */
+let anchored='',radioAt=0;
+async function keepMusic(prev,prevAt){
+  if(feeding||!player||!player.device||pausedByOwner)return;
+  const it=player.item;
+  // a book or podcast is playing and nobody has picked anything: switch to song radio
+  if(it&&it.type!=='track'&&player.is_playing&&!list.length){await startRadio('Swapped the book/podcast for song radio');return}
+  // the last jukebox pick has started and nothing else is waiting: play it on its own, so
+  // Spotify's autoplay (song radio) follows it instead of the old session
+  if(it&&it.type==='track'&&nowItem&&it.uri===nowItem.uri&&!list.length&&!sent&&player.is_playing&&player.context&&anchored!==it.uri){
+    anchored=it.uri;
+    try{await api('/me/player/play',{method:'PUT',body:JSON.stringify({uris:[it.uri],position_ms:(player.progress_ms||0)+400})})}catch(e){}
+    return;
+  }
+  // playback just stopped at the end of a song with nothing waiting: start song radio
+  if(!player.is_playing&&!list.length&&!sent&&prev&&prev.is_playing&&prev.item){
+    const left=prev.item.duration_ms-(prev.progress_ms||0)-(Date.now()-prevAt);
+    if(left<9000)await startRadio('');
+  }
+}
+async function startRadio(msg){
+  if(Date.now()-radioAt<30000)return;radioAt=Date.now();
+  const back=hist.slice().reverse();
+  const seed=back.find(h=>h.jb&&h.uri)||(curInfo&&curInfo.uri?curInfo:null)||back.find(h=>h.uri);
+  if(!seed)return;
+  const tries=[];
+  try{
+    const r=await api('/search?'+new URLSearchParams({q:seed.name+' radio',type:'playlist',limit:10}));
+    const want=seed.name.toLowerCase().slice(0,14);
+    for(const p of ((r&&r.playlists&&r.playlists.items)||[]).filter(Boolean)){
+      const n=(p.name||'').toLowerCase();
+      if(/radio/.test(n)&&n.includes(want)&&p.owner&&p.owner.id==='spotify')tries.unshift(p.uri);
+      else if(/radio/.test(n)&&n.includes(want))tries.push(p.uri);
+    }
+  }catch(e){}
+  if(seed.aid)tries.push('spotify:artist:'+seed.aid);
+  for(const ctx of tries.slice(0,3)){
+    try{await api('/me/player/play',{method:'PUT',body:JSON.stringify({context_uri:ctx})});toast((msg?msg+': ':'Song radio: ')+'more like “'+seed.name+'”');setTimeout(poll,1200);return}catch(e){}
+  }
+}
+
+/* If the lined-up pick has vanished from Spotify's queue (played while this page slept, or
+   removed in the Spotify app), stop waiting for it and line up the next one. */
+async function checkSent(){
+  if(!sent||Date.now()-checkAt<30000||Date.now()-(sent.sentAt||0)<20000)return;
+  checkAt=Date.now();
+  try{
+    const q=await api('/me/player/queue');
+    const ids=((q&&q.queue)||[]).filter(Boolean).map(x=>x.uri);
+    const cur=player&&player.item&&player.item.uri;
+    if(sent&&!ids.includes(sent.uri)&&cur!==sent.uri){sent=null;saveAll()}
+  }catch(e){}
 }
 
 /* --- searching, adding, voting, boosting --- */
