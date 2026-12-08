@@ -124,6 +124,7 @@ header .dev b{color:var(--ok)}
   <button class="btn ghost hidden" id="gearBtn" type="button">Settings</button>
 </header>
 <div class="status hidden" id="status"></div>
+<div class="status hidden" id="lastCall" style="border-color:var(--red);background:#d6283a2e;font-weight:800"></div>
 
 <style>
 #setup,#tvCode{max-width:720px;margin:0 auto}
@@ -423,6 +424,10 @@ header .dev b{color:var(--ok)}
       <button class="btn red" type="button" id="sClearAll">Clear the whole list</button>
       <button class="btn" type="button" id="sRecap">Show end-of-night recap</button>
       <button class="btn ghost" type="button" id="sNewNight">Start a new night (resets coins &amp; recap)</button>
+      <div class="label" style="margin-top:14px">Closing time</div>
+      <div class="row" style="flex-wrap:wrap"><input type="time" id="curfewIn" style="max-width:160px"><button class="btn" type="button" id="curfewSave" style="width:auto;margin:0">Save</button></div>
+      <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="curfewOff" style="width:22px;min-height:22px"> No closing time</label>
+      <button class="btn" type="button" id="sReopen">Reopen the jukebox tonight</button>
       <button class="btn ghost" type="button" id="sDevice">Change speaker</button>
       <button class="btn ghost" type="button" id="sNewRoom">New phone &amp; TV code (disconnects everyone)</button>
       <button class="btn ghost" type="button" id="sNewPin">Change PIN</button>
@@ -458,6 +463,24 @@ header .dev b{color:var(--ok)}
 :root.tv #recap .ticker{font-size:1.8vw}
 :root.tv #recapClose{display:none}
 </style>
+<style>
+#closedOv{z-index:16;text-align:center}
+#settings{z-index:18}
+#closedOv .card{max-width:760px}
+#closedOv .big{font-family:var(--hf);font-size:clamp(44px,9vw,96px);line-height:1;color:var(--h1c);text-shadow:var(--h1s);margin:10px 0 14px}
+#closedOv p{font-size:clamp(17px,2.2vw,24px);margin:8px 0}
+:root.tv #closedOv .card{max-width:none;width:80vw;padding:4vw}
+:root.tv #closedOv .big{font-size:9vw}:root.tv #closedOv p{font-size:2.4vw}
+:root.tv #closedOv .hostOnly{display:none}
+</style>
+<div id="closedOv" class="overlay hidden">
+  <div class="card">
+    <div class="big">That's all folks!</div>
+    <p>The jukebox has closed for the night. Thanks for coming. Get home safe, and go easy on the neighbours!</p>
+    <p class="muted" id="closedFav"></p>
+    <button class="btn ghost hostOnly" type="button" id="closedOwner" style="width:auto;margin-top:14px">Owner: keep the party going</button>
+  </div>
+</div>
 <div id="recap" class="overlay hidden">
   <div class="card">
     <h2 id="rcTitle">What a night!</h2>
@@ -470,7 +493,7 @@ header .dev b{color:var(--ok)}
 </div>
 
 <div id="toast" role="status"></div>
-<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 16</p>
+<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 17</p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -555,6 +578,16 @@ function setTicker(el,tape,emptyMsg){
   const k=JSON.stringify(tape);if(tapeKey[el.id]===k)return;tapeKey[el.id]=k;
   const one=tape.length?tape.map(t=>'♪ <b>'+esc(t.name)+'</b> · '+esc(t.artist)+(t.by?' (picked by '+esc(t.by)+')':'')).join('<span>  </span>'):esc(emptyMsg);
   el.innerHTML='<div class="tickTrack" style="animation-duration:'+Math.max(25,tape.length*7)+'s"><span>'+one+'</span><span>'+one+'</span></div>';
+}
+let lcShown='';
+function renderClosing(){
+  const c=view.closed;
+  if(c){$('#closedFav').textContent=c.fav?'Song of the night: “'+c.fav.name+'” by '+c.fav.artist+(c.fav.by?', picked by '+c.fav.by:''):'';show('#closedOv',true)}
+  else show('#closedOv',false);
+  const k=view.closing||'';
+  $('#lastCall').textContent=k?'Last orders! The jukebox closes at '+k+'. Get your final picks in now.':'';
+  show('#lastCall',!!k&&!c);
+  if(TV&&k&&lcShown!==k){lcShown=k;shout('LAST ORDERS! Closing at '+k)}
 }
 function renderRecap(){
   const r=view.recap;
@@ -659,15 +692,34 @@ function recap(){
   const sl=h=>h&&{name:h.name,artist:h.artist,by:h.by,score:h.score};
   return{played:tape.length,picks:picks.length,votes:votesCast,fav:fav&&fav.score>0?sl(fav):null,boo:boo&&boo.score<0?sl(boo):null,dj:dj?{name:dj[0],n:dj[1]}:null,tape:tape.slice(-60).map(h=>({name:h.name,artist:h.artist,by:h.by}))};
 }
+/* --- closing time: at curfew the jukebox stops taking songs, pauses its own speaker once,
+   and every screen says "That's all folks!" until midday, unless the owner reopens it --- */
+const curfewStr=()=>LS.get('jb_curfew')||'02:00';
+function curfewWindow(){
+  const v=curfewStr();if(v==='off'||!/^\d\d:\d\d$/.test(v))return null;
+  const [h,m]=v.split(':').map(Number),now=new Date(),c=new Date(now);
+  c.setHours(h,m,0,0);if(c>now)c.setDate(c.getDate()-1);
+  const end=new Date(c);end.setHours(12,0,0,0);if(end<=c)end.setDate(end.getDate()+1);
+  const next=new Date(c);next.setDate(next.getDate()+1);
+  return{c:c.getTime(),end:end.getTime(),next:next.getTime()};
+}
+function isClosed(){const w=curfewWindow();if(!w)return false;const n=Date.now();return n>=w.c&&n<w.end&&!(+(LS.get('jb_reopen')||0)>w.c)}
+function lastCall(){const w=curfewWindow();if(!w||isClosed())return false;const left=w.next-Date.now();return left>0&&left<=15*60000}
+async function closeUp(){
+  const w=curfewWindow();if(!w||+(LS.get('jb_closedDone')||0)===w.c)return;
+  LS.set('jb_closedDone',String(w.c));list=[];saveAll();
+  if(ours()&&player.is_playing){try{await api('/me/player/pause',{method:'PUT'});pausedByOwner=true}catch(e){}}
+}
 function stateFor(voter){
   const it=player&&player.item;
   const ims=it?((it.album&&it.album.images)||it.images||[]):[];
   const mine=nowItem&&it&&nowItem.uri===it.uri;
   return{now:it?{name:it.name,artist:(it.artists||[]).map(a=>a.name).join(', ')||(it.show&&it.show.name)||'',img:(ims[1]||ims[0]||{}).url||'',dur:it.duration_ms,pos:player.progress_ms||0,playing:!!player.is_playing,by:mine?nowItem.by:'',note:mine?nowItem.note:''}:null,
     next:sent?pub(sent,voter):null,list:sorted().map(x=>pub(x,voter)),coins:coins[voter]||0,skin,
-    tape:hist.slice(-30).map(h=>({name:h.name,artist:h.artist,by:h.by})),recap:recapOn?recap():null,code:room?room.slice(4):''};
+    tape:hist.slice(-30).map(h=>({name:h.name,artist:h.artist,by:h.by})),recap:recapOn?recap():null,code:room?room.slice(4):'',
+    closed:isClosed()?{fav:(recap().fav)||null}:null,closing:lastCall()?curfewStr():''};
 }
-function refresh(){view=stateFor('tablet');viewAt=lastPollAt||Date.now();applySkin(skin);renderNow();renderList();renderRecap();broadcast()}
+function refresh(){view=stateFor('tablet');viewAt=lastPollAt||Date.now();applySkin(skin);renderNow();renderList();renderRecap();renderClosing();broadcast()}
 
 /* --- sign-in (PKCE, no server needed) --- */
 async function challenge(v){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
@@ -728,6 +780,7 @@ async function poll(){
       'Spotify is playing on '+esc(player.device.name)+', so the jukebox is <b style="color:var(--amber)">hands-off</b>. Use Settings → Change speaker to bring it back'+(jbDev?' to '+esc(jbDev.name):'')+'.';
     if(!jbDev&&player&&player.device&&!picking){picking=true;loadDevices()}
     if(!player||!player.device){if($('#devices').classList.contains('hidden'))loadDevices()}else if(!picking)show('#devices',false);
+    if(isClosed()){await closeUp();refresh();return}
     await feed();
     await keepMusic(prev,prevAt);
     refresh();
@@ -738,7 +791,7 @@ let feeding=false,checkAt=0;
    is lined up even if this page is asleep when the current song ends. Books and podcasts
    don't hold the jukebox up: a waiting pick starts straight away. */
 async function feed(){
-  if(feeding||!list.length||!ours())return;
+  if(feeding||!list.length||!ours()||isClosed())return;
   const it=player.item;
   const idle=!player.is_playing&&!pausedByOwner;
   const book=!!(it&&it.type!=='track'&&player.is_playing);
@@ -763,7 +816,7 @@ async function feed(){
    Spotify carries on with song radio from the last jukebox song, not the old session --- */
 let anchored='',radioAt=0;
 async function keepMusic(prev,prevAt){
-  if(feeding||!ours()||pausedByOwner)return;
+  if(feeding||!ours()||pausedByOwner||isClosed())return;
   const it=player.item;
   // a book or podcast is playing and nobody has picked anything: switch to song radio
   if(it&&it.type!=='track'&&player.is_playing&&!list.length){await startRadio('Swapped the book/podcast for song radio');return}
@@ -823,6 +876,7 @@ async function spotifySearch(q,off){
 }
 async function hostSearch(q,off){try{const r=await spotifySearch(q,off);if(q!==searchQ)return;gotResults(r.items,r.more)}catch(e){handleErr(e)}}
 function addItem(uri,by,note,voter){
+  if(isClosed())return'Sorry, the jukebox has closed for the night';
   const t=cache.get(uri);
   if(!t)return'Please search for that song again';
   if(list.some(x=>x.uri===uri)||(sent&&sent.uri===uri)||(nowItem&&nowItem.uri===uri))return'That song is already on the list';
@@ -1006,10 +1060,10 @@ function onHost(m){
   if(m.t==='state'){
     const me=h8(myId);
     const list=(Array.isArray(m.list)?m.list:[]).map(s=>Object.assign({},s,{mine:(s.v&&s.v[me])||0}));
-    view={now:m.now,next:m.next,list,tape:Array.isArray(m.tape)?m.tape:[],recap:m.recap||null,coins:+((m.coins||{})[me]||0),code:normCode(m.code)};
+    view={now:m.now,next:m.next,list,tape:Array.isArray(m.tape)?m.tape:[],recap:m.recap||null,coins:+((m.coins||{})[me]||0),code:normCode(m.code),closed:m.closed||null,closing:/^\d\d:\d\d$/.test(m.closing||'')?m.closing:''};
     viewAt=Date.now();applySkin(m.skin);LS.set('jb_seen_skin',m.skin||'bar');renderNow();
     if(TV)renderTV();else renderList();
-    renderRecap();
+    renderRecap();renderClosing();
   }
   else if(m.t==='results'&&m.rid===rid){gotResults(Array.isArray(m.items)?m.items:[],!!m.more)}
   else if(m.t==='added'){if(m.ok){markAdded(m.uri);toast('Added! You earned a coin')}else toast(m.msg||'Couldn’t add that')}
@@ -1068,7 +1122,14 @@ if(TV){
   $('#devList').addEventListener('click',e=>{const b=e.target.closest('[data-dev]');if(b)useDevice(b.dataset.dev)});
   $('#devRefresh').addEventListener('click',loadDevices);
   $('#devCancel').addEventListener('click',()=>{picking=false;show('#devices',false)});
+  const showCurfew=()=>{const v=curfewStr();$('#curfewOff').checked=v==='off';$('#curfewIn').value=v==='off'?'02:00':v;$('#curfewIn').disabled=v==='off';show('#sReopen',isClosed())};
+  $('#curfewOff').addEventListener('change',()=>{LS.set('jb_curfew',$('#curfewOff').checked?'off':($('#curfewIn').value||'02:00'));showCurfew();refresh();toast($('#curfewOff').checked?'No closing time':'Closing time set')});
+  $('#curfewSave').addEventListener('click',()=>{const v=$('#curfewIn').value;if(!/^\d\d:\d\d$/.test(v)){toast('Pick a time first');return}LS.set('jb_curfew',v);showCurfew();refresh();toast('The jukebox will close at '+v)});
+  $('#sReopen').addEventListener('click',()=>{LS.set('jb_reopen',String(Date.now()));pausedByOwner=false;show('#settings',false);refresh();toast('Reopened until the next closing time')});
+  $('#closedOwner').addEventListener('click',()=>openSettings(false));
+  $('#gearBtn').addEventListener('click',showCurfew);$('#pinOk').addEventListener('click',showCurfew);
   $('#playBtn').addEventListener('click',async()=>{
+    if(isClosed()){toast('The jukebox is closed for the night. Reopen it in Settings.');return}
     try{
       if(player&&player.is_playing){pausedByOwner=true;await api('/me/player/pause',{method:'PUT'})}
       else{pausedByOwner=false;const it=player&&player.item;
