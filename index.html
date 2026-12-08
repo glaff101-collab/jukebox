@@ -187,7 +187,7 @@ header .dev b{color:var(--ok)}
 <style>#devices .dv{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}</style>
 <section class="card hidden" id="devices">
   <h2>Where should the music play?</h2>
-  <p class="muted">Pick a speaker, phone or TV below. Don't see yours? Open the Spotify app on it, play any song for a second, then tap Refresh.</p>
+  <p class="muted">The jukebox only ever controls the speaker you pick here. If Spotify is playing anywhere else (your phone, the car), it leaves it alone. Pick a speaker, phone or TV below. Don't see yours? Open the Spotify app on it, play any song for a second, then tap Refresh.</p>
   <div id="devList"></div>
   <p class="row" style="flex-wrap:wrap"><button class="btn ghost" type="button" id="devRefresh">Refresh</button><button class="btn ghost" type="button" id="devCancel">Cancel</button></p>
 </section>
@@ -470,7 +470,7 @@ header .dev b{color:var(--ok)}
 </div>
 
 <div id="toast" role="status"></div>
-<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 15</p>
+<p class="muted small" style="text-align:center;margin-top:24px;position:relative;z-index:1" id="ver">Jukebox version 16</p>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -637,7 +637,9 @@ function addResult(i){
 function markAdded(uri){added.add(uri);renderResults();$('#whyIn').value=''}
 
 /* ================= HOST (signed in to Spotify) ================= */
-let player=null,lastTrack=null,lastPollAt=0,picking=false,pausedByOwner=false,curInfo=null;
+let player=null,lastTrack=null,lastPollAt=0,picking=false,pausedByOwner=false,curInfo=null,devs=[];
+let jbDev=load('jb_dev',null);   // the jukebox's own speaker; it never touches playback anywhere else
+const ours=()=>!!(player&&player.device&&jbDev&&(player.device.id===jbDev.id||player.device.name===jbDev.name));
 let list=load('jb_list',[]),sent=load('jb_sent',null),nowItem=load('jb_now',null);
 let hist=load('jb_hist',[]),booed=load('jb_booed',[]),coins=load('jb_coins',{}),votesCast=load('jb_votes',0),recapOn=load('jb_recap',false);
 let skin=LS.get('jb_skin')||'bar';
@@ -722,7 +724,9 @@ async function poll(){
       saveAll();
     }
     await checkSent();
-    $('#devLabel').innerHTML=player&&player.device?'Playing on <b>'+esc(player.device.name)+'</b>':'No speaker chosen';
+    $('#devLabel').innerHTML=!player||!player.device?'No speaker chosen':ours()?'Playing on <b>'+esc(player.device.name)+'</b>':
+      'Spotify is playing on '+esc(player.device.name)+', so the jukebox is <b style="color:var(--amber)">hands-off</b>. Use Settings → Change speaker to bring it back'+(jbDev?' to '+esc(jbDev.name):'')+'.';
+    if(!jbDev&&player&&player.device&&!picking){picking=true;loadDevices()}
     if(!player||!player.device){if($('#devices').classList.contains('hidden'))loadDevices()}else if(!picking)show('#devices',false);
     await feed();
     await keepMusic(prev,prevAt);
@@ -734,7 +738,7 @@ let feeding=false,checkAt=0;
    is lined up even if this page is asleep when the current song ends. Books and podcasts
    don't hold the jukebox up: a waiting pick starts straight away. */
 async function feed(){
-  if(feeding||!list.length||!player||!player.device)return;
+  if(feeding||!list.length||!ours())return;
   const it=player.item;
   const idle=!player.is_playing&&!pausedByOwner;
   const book=!!(it&&it.type!=='track'&&player.is_playing);
@@ -759,7 +763,7 @@ async function feed(){
    Spotify carries on with song radio from the last jukebox song, not the old session --- */
 let anchored='',radioAt=0;
 async function keepMusic(prev,prevAt){
-  if(feeding||!player||!player.device||pausedByOwner)return;
+  if(feeding||!ours()||pausedByOwner)return;
   const it=player.item;
   // a book or podcast is playing and nobody has picked anything: switch to song radio
   if(it&&it.type!=='track'&&player.is_playing&&!list.length){await startRadio('Swapped the book/podcast for song radio');return}
@@ -857,10 +861,11 @@ async function loadDevices(){
   show('#devices',true);
   try{
     const d=await api('/me/player/devices');const ds=(d&&d.devices)||[];
-    $('#devList').innerHTML=ds.length?ds.map(v=>'<div class="dv"><div class="grow"><div class="t">'+esc(v.name)+'</div><div class="a">'+esc(v.type)+(v.is_active?' · playing now':'')+'</div></div><button class="btn" type="button" data-dev="'+esc(v.id)+'">Play here</button></div>').join(''):'<p class="muted">No devices found yet.</p>';
+    $('#devList').innerHTML=ds.length?(devs=ds,ds).map(v=>'<div class="dv"><div class="grow"><div class="t">'+esc(v.name)+'</div><div class="a">'+esc(v.type)+(v.is_active?' · playing now':'')+'</div></div><button class="btn" type="button" data-dev="'+esc(v.id)+'">Play here</button></div>').join(''):'<p class="muted">No devices found yet.</p>';
   }catch(e){handleErr(e)}
 }
 async function useDevice(id){
+  const d=devs.find(x=>x.id===id);jbDev={id,name:d?d.name:''};store('jb_dev',jbDev);
   try{await api('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[id],play:true})});pausedByOwner=false;toast('Speaker set');picking=false;show('#devices',false);setTimeout(poll,1200)}catch(e){handleErr(e)}
 }
 
